@@ -5,7 +5,7 @@ services:
     ports:
       - '5432:5432'
     environment:
-      POSTGRES_DB: sass_online
+      POSTGRES_DB: sass_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: rootpassword
       TZ: UTC

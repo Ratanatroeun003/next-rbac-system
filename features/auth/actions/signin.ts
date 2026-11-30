@@ -2,27 +2,33 @@
 import { signIn } from '@/lib/auth';
 import { signinSchema, signinInput } from '@/features/auth/auth.schema';
 import { AuthError } from 'next-auth';
+import { signInLimiter, } from '@/lib/rate-limit';
+import { getClientIp } from '@/lib/get-ip';
+
 export const credentialSignInAction = async (values: signinInput) => {
-  const validatedFields = signinSchema.safeParse(values);
-  if (!validatedFields.success) return { error: 'Invalid data input!' };
+  const parsed = signinSchema.safeParse(values);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
   try {
-    await signIn('credentials', {
-      ...validatedFields.data,
-      redirect:false,
-    });
-    return {success:'SignIn Successfully'}
-  } catch (error) {
-    console.log('error',error)
-    if (error instanceof AuthError) {
-      switch (error.type) {
-        case 'CredentialsSignin':
-          return { error:'Invalid credential!' };
-        case 'AccessDenied':
-         return { error: 'Please verify your email before signing in.' };
-        default:
-          return { error:  error.cause?.err?.message||'Signin failed. Please try again!' };
-          }
+    const ip = await getClientIp()
+    const { success, reset, reason } = await signInLimiter.limit(ip);
+    if (reason === 'timeout') {
+      return { error: 'Service unavailable. Please check your connection.' }
     }
-     return {error:'Signin failed'}
+    if (!success) {
+      const seconds = Math.max(1, Math.ceil((reset - Date.now()) / 1000))
+      return { error: `Too many attempts. Try again in ${seconds}s.` };
+    }
+  } catch (error) {
+    console.error(error)
+    return { error: 'Service unavailable. Please check your connection.' }
+  }
+  try {
+    await signIn('credentials', { ...parsed.data, redirect: false });
+    return { success: 'SignIn Successfully' };
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return { error: 'invalid credential' };
+    }
+    return { error: 'Sin in error please try again!' };
   }
 };
